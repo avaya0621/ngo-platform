@@ -95,7 +95,7 @@ have the adapter call that function first. Note added in `razorpay.js`.
 - `admin` — NGO staff; promote manually via Supabase Table Editor after signup
 
 ## Build order (recommended)
-1. ✅ Project setup + auth + cart context + routing (done — this scaffold)
+1. Project setup + auth + cart context + routing (done — this scaffold)
 2. Donation flow: amount selector, Razorpay checkout, save to `donations`
 3. 80G receipt generation (PDF) + email/download after successful donation
 4. Merch store: product grid, product detail, add to cart
