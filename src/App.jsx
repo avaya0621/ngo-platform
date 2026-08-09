@@ -8,6 +8,7 @@ import CSR from './pages/public/CSR'
 import Store from './pages/store/Store'
 import ProductDetail from './pages/store/ProductDetail'
 import Checkout from './pages/store/Checkout'
+import OrderConfirmation from './pages/store/OrderConfirmation'
 
 import Login from './pages/auth/Login'
 import Signup from './pages/auth/Signup'
@@ -25,6 +26,7 @@ export default function App() {
         <Route path="/store" element={<Store />} />
         <Route path="/store/:productId" element={<ProductDetail />} />
         <Route path="/checkout" element={<Checkout />} />
+        <Route path="/order-confirmation" element={<OrderConfirmation />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
 

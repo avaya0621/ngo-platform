@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { paymentProvider } from '../../lib/payments'
 import { supabase } from '../../lib/supabaseClient'
 import { useAuth } from '../../context/AuthContext'
+import { generateDonationReceipt, generateReceiptNumber } from '../../utils/generateReceipt'
 
 const PRESET_AMOUNTS = [500, 1000, 2500, 5000]
 
@@ -16,6 +17,8 @@ export default function Donate() {
   const [pan, setPan] = useState('')
   const [status, setStatus] = useState(null) // null | 'processing' | 'success' | 'error'
   const [errorMsg, setErrorMsg] = useState('')
+  const [receiptDoc, setReceiptDoc] = useState(null)
+  const [receiptNumber, setReceiptNumber] = useState('')
 
   const finalAmount = customAmount ? Number(customAmount) : amount
 
@@ -57,15 +60,31 @@ export default function Donate() {
       description: `Donation${frequency === 'monthly' ? ' (Monthly)' : ''}`,
       receiptId: donation.id,
       onSuccess: async (result) => {
+        const receiptNumber = generateReceiptNumber()
+
         await supabase
           .from('donations')
           .update({
             status: 'completed',
             razorpay_payment_id: result.paymentId,
             razorpay_order_id: result.orderId,
+            receipt_number: receiptNumber,
           })
           .eq('id', donation.id)
-        // TODO: trigger 80G PDF receipt generation here (see README roadmap)
+
+        // Generate the PDF client-side and keep it in state so the
+        // success screen can offer a download button.
+        const doc = generateDonationReceipt({
+          receiptNumber,
+          donorName: name,
+          donorEmail: email,
+          donorPan: pan || null,
+          amount: finalAmount,
+          paymentId: result.paymentId,
+          date: new Date(),
+        })
+        setReceiptDoc(doc)
+        setReceiptNumber(receiptNumber)
         setStatus('success')
       },
       onFailure: async (err) => {
@@ -80,10 +99,18 @@ export default function Donate() {
     return (
       <div className="mx-auto max-w-lg px-6 py-16 text-center">
         <h1 className="mb-2 text-2xl font-semibold text-gray-900">Thank you! 🙏</h1>
-        <p className="text-gray-600">
-          Your donation of ₹{finalAmount.toLocaleString('en-IN')} was received. A receipt will be
-          emailed to you shortly.
+        <p className="mb-6 text-gray-600">
+          Your donation of ₹{finalAmount.toLocaleString('en-IN')} was received. Receipt No:{' '}
+          {receiptNumber}
         </p>
+        {receiptDoc && (
+          <button
+            onClick={() => receiptDoc.save(`Donation-Receipt-${receiptNumber.replace(/\//g, '-')}.pdf`)}
+            className="rounded-md bg-brand-500 px-6 py-3 font-medium text-white hover:bg-brand-600"
+          >
+            Download 80G Receipt (PDF)
+          </button>
+        )}
       </div>
     )
   }
