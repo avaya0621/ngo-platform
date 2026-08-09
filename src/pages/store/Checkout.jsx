@@ -8,7 +8,7 @@ import { paymentProvider } from '../../lib/payments'
 const ADD_ON_OPTIONS = [0, 50, 100, 200]
 
 export default function Checkout() {
-  const { items, subtotal, addOnDonation, setAddOnDonation, total, clearCart } = useCart()
+  const { items, subtotal, addOnDonation, setAddOnDonation, total, clearCart, updateQuantity, removeItem } = useCart()
   const { user } = useAuth()
   const navigate = useNavigate()
 
@@ -25,7 +25,38 @@ export default function Checkout() {
     setStatus('processing')
     setErrorMsg('')
 
-    // 1. Create a 'pending' order first
+    // 1. Check stock BEFORE charging the card — avoids the bad scenario
+    //    where payment succeeds but we then discover we can't fulfill it.
+    const variantIds = items.filter((i) => i.variant_id).map((i) => i.variant_id)
+    if (variantIds.length > 0) {
+      const { data: currentVariants, error: stockCheckError } = await supabase
+        .from('product_variants')
+        .select('id, stock, variant_label')
+        .in('id', variantIds)
+
+      if (stockCheckError) {
+        setStatus('error')
+        setErrorMsg('Could not verify stock. Please try again.')
+        return
+      }
+
+      const stockById = Object.fromEntries((currentVariants || []).map((v) => [v.id, v.stock]))
+      const insufficientItems = items.filter(
+        (item) => item.variant_id && (stockById[item.variant_id] ?? 0) < item.quantity
+      )
+
+      if (insufficientItems.length > 0) {
+        setStatus('error')
+        setErrorMsg(
+          `Not enough stock for: ${insufficientItems
+            .map((i) => `${i.name}${i.variant ? ` (${i.variant})` : ''} — only ${stockById[i.variant_id] ?? 0} left`)
+            .join(', ')}. Please update your cart.`
+        )
+        return
+      }
+    }
+
+    // 2. Create a 'pending' order
     const { data: order, error: insertError } = await supabase
       .from('orders')
       .insert({
@@ -49,10 +80,11 @@ export default function Checkout() {
       return
     }
 
-    // 2. Insert order items (snapshotting product name/price at time of purchase)
+    // 3. Insert order items (snapshotting product name/price at time of purchase)
     const orderItems = items.map((item) => ({
       order_id: order.id,
       product_id: item.product_id,
+      variant_id: item.variant_id || null,
       product_name: item.name,
       variant_label: item.variant || null,
       price: item.price,
@@ -66,7 +98,7 @@ export default function Checkout() {
       return
     }
 
-    // 3. Open payment via the active provider
+    // 4. Open payment via the active provider
     paymentProvider.openCheckout({
       amount: total,
       name,
@@ -75,16 +107,29 @@ export default function Checkout() {
       description: `Order #${order.id.slice(0, 8)}`,
       receiptId: order.id,
       onSuccess: async (result) => {
-        await supabase
-          .from('orders')
-          .update({
-            status: 'paid',
-            razorpay_payment_id: result.paymentId,
-            razorpay_order_id: result.orderId,
-          })
-          .eq('id', order.id)
-        // TODO: decrement product_variants stock here (best done via a
-        // Postgres function/RPC call so it's atomic across concurrent orders)
+        // Call the atomic Postgres function instead of updating `orders`
+        // directly — this checks and decrements stock in one transaction,
+        // preventing overselling under concurrent purchases.
+        const { data: rpcResult, error: rpcError } = await supabase.rpc('complete_order', {
+          p_order_id: order.id,
+          p_razorpay_payment_id: result.paymentId,
+          p_razorpay_order_id: result.orderId,
+        })
+
+        if (rpcError || !rpcResult?.success) {
+          // Payment succeeded with Razorpay but stock ran out or something
+          // else failed — this needs manual follow-up (refund/contact buyer).
+          // Flagging clearly rather than silently showing a false success.
+          setStatus('error')
+          setErrorMsg(
+            rpcResult?.errors?.join(', ') ||
+              'Payment succeeded but we could not confirm your order. Please contact us with your payment reference: ' +
+                result.paymentId
+          )
+          console.error('complete_order failed:', rpcError, rpcResult)
+          return
+        }
+
         clearCart()
         navigate('/order-confirmation', { state: { orderId: order.id } })
       },
@@ -115,7 +160,7 @@ export default function Checkout() {
       <div className="mb-8 rounded-lg border border-gray-200">
         {items.map((item, i) => (
           <div
-            key={`${item.product_id}-${item.variant}`}
+            key={`${item.product_id}-${item.variant_id}`}
             className={`flex items-center justify-between px-4 py-3 text-sm ${
               i !== items.length - 1 ? 'border-b border-gray-100' : ''
             }`}
@@ -123,9 +168,34 @@ export default function Checkout() {
             <div>
               <span className="font-medium text-gray-900">{item.name}</span>
               {item.variant && <span className="text-gray-500"> ({item.variant})</span>}
-              <span className="text-gray-500"> × {item.quantity}</span>
             </div>
-            <span className="text-gray-700">₹{(item.price * item.quantity).toLocaleString('en-IN')}</span>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center rounded-md border border-gray-300">
+                <button
+                  onClick={() => updateQuantity(item.product_id, item.variant_id, item.quantity - 1)}
+                  className="px-2 py-1 text-gray-500 hover:text-gray-800"
+                >
+                  −
+                </button>
+                <span className="w-6 text-center">{item.quantity}</span>
+                <button
+                  onClick={() => updateQuantity(item.product_id, item.variant_id, item.quantity + 1)}
+                  className="px-2 py-1 text-gray-500 hover:text-gray-800"
+                >
+                  +
+                </button>
+              </div>
+              <span className="w-20 text-right text-gray-700">
+                ₹{(item.price * item.quantity).toLocaleString('en-IN')}
+              </span>
+              <button
+                onClick={() => removeItem(item.product_id, item.variant_id)}
+                className="text-gray-400 hover:text-red-500"
+                title="Remove"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         ))}
       </div>

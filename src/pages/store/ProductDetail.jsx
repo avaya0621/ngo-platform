@@ -10,7 +10,7 @@ export default function ProductDetail() {
 
   const [product, setProduct] = useState(null)
   const [variants, setVariants] = useState([])
-  const [selectedVariant, setSelectedVariant] = useState(null)
+  const [selectedVariant, setSelectedVariant] = useState(null) // { id, variant_label, stock } or null
   const [quantity, setQuantity] = useState(1)
   const [loading, setLoading] = useState(true)
   const [added, setAdded] = useState(false)
@@ -23,7 +23,7 @@ export default function ProductDetail() {
       ])
       setProduct(productData)
       setVariants(variantData || [])
-      if (variantData && variantData.length > 0) setSelectedVariant(variantData[0].variant_label)
+      if (variantData && variantData.length > 0) setSelectedVariant(variantData[0])
       setLoading(false)
     }
     fetchProduct()
@@ -31,7 +31,7 @@ export default function ProductDetail() {
 
   function handleAddToCart() {
     if (!product) return
-    addItem(product, selectedVariant, quantity)
+    addItem(product, selectedVariant ? { id: selectedVariant.id, label: selectedVariant.variant_label } : null, quantity)
     setAdded(true)
     setTimeout(() => setAdded(false), 2000)
   }
@@ -40,6 +40,11 @@ export default function ProductDetail() {
   if (!product) return <div className="px-6 py-16 text-center text-gray-400">Product not found.</div>
 
   const outOfStock = variants.length > 0 && variants.every((v) => v.stock <= 0)
+  // Cap quantity at whatever stock is available for the selected variant.
+  // If the product has no variants at all, we have no stock number to cap
+  // against here (product-level stock isn't tracked) — default to a
+  // sane upper bound of 99 in that case.
+  const maxQuantity = variants.length > 0 ? Math.max(0, selectedVariant?.stock || 0) : 99
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-16">
@@ -65,9 +70,12 @@ export default function ProductDetail() {
                   <button
                     key={v.id}
                     disabled={v.stock <= 0}
-                    onClick={() => setSelectedVariant(v.variant_label)}
+                    onClick={() => {
+                      setSelectedVariant(v)
+                      setQuantity(1)
+                    }}
                     className={`rounded-md border px-4 py-2 text-sm font-medium ${
-                      selectedVariant === v.variant_label
+                      selectedVariant?.id === v.id
                         ? 'border-brand-500 bg-brand-50 text-brand-700'
                         : 'border-gray-300 text-gray-700 hover:border-gray-400'
                     } ${v.stock <= 0 ? 'cursor-not-allowed opacity-40' : ''}`}
@@ -91,12 +99,16 @@ export default function ProductDetail() {
               </button>
               <span className="flex-1 text-center text-sm">{quantity}</span>
               <button
-                onClick={() => setQuantity((q) => q + 1)}
-                className="px-3 py-2 text-gray-500 hover:text-gray-800"
+                onClick={() => setQuantity((q) => Math.min(maxQuantity, q + 1))}
+                disabled={quantity >= maxQuantity}
+                className="px-3 py-2 text-gray-500 hover:text-gray-800 disabled:opacity-30"
               >
                 +
               </button>
             </div>
+            {maxQuantity > 0 && maxQuantity <= 5 && (
+              <p className="mt-1 text-xs text-gray-400">Only {maxQuantity} left in stock</p>
+            )}
           </div>
 
           {outOfStock ? (
