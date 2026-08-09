@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { supabase } from '../../lib/supabaseClient'
 
-const TABS = ['Overview', 'Donations', 'Orders', 'CSR Inquiries', 'Products']
+const TABS = ['Overview', 'Donations', 'Orders', 'CSR Inquiries', 'Products', 'Content']
 
 export default function AdminDashboard() {
   const { signOut } = useAuth()
@@ -38,6 +38,7 @@ export default function AdminDashboard() {
         {activeTab === 'Orders' && <OrdersTab />}
         {activeTab === 'CSR Inquiries' && <CsrTab />}
         {activeTab === 'Products' && <ProductsTab />}
+        {activeTab === 'Content' && <ContentTab />}
       </div>
     </div>
   )
@@ -408,6 +409,144 @@ function ProductsTab() {
             </button>
           </div>
         ))}
+      </div>
+    </div>
+  )
+}
+
+function ContentTab() {
+  const [stats, setStats] = useState([])
+  const [gallery, setGallery] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [statForm, setStatForm] = useState({ label: '', value: '' })
+  const [galleryForm, setGalleryForm] = useState({ image_url: '', caption: '' })
+
+  useEffect(() => {
+    fetchContent()
+  }, [])
+
+  async function fetchContent() {
+    const [statsRes, galleryRes] = await Promise.all([
+      supabase.from('impact_stats').select('*').order('display_order'),
+      supabase.from('gallery_items').select('*').order('display_order'),
+    ])
+    setStats(statsRes.data || [])
+    setGallery(galleryRes.data || [])
+    setLoading(false)
+  }
+
+  async function addStat(e) {
+    e.preventDefault()
+    if (!statForm.label || !statForm.value) return
+    await supabase.from('impact_stats').insert({
+      label: statForm.label,
+      value: statForm.value,
+      display_order: stats.length,
+    })
+    setStatForm({ label: '', value: '' })
+    fetchContent()
+  }
+
+  async function deleteStat(id) {
+    await supabase.from('impact_stats').delete().eq('id', id)
+    fetchContent()
+  }
+
+  async function addGalleryItem(e) {
+    e.preventDefault()
+    if (!galleryForm.image_url) return
+    await supabase.from('gallery_items').insert({
+      image_url: galleryForm.image_url,
+      caption: galleryForm.caption,
+      display_order: gallery.length,
+    })
+    setGalleryForm({ image_url: '', caption: '' })
+    fetchContent()
+  }
+
+  async function deleteGalleryItem(id) {
+    await supabase.from('gallery_items').delete().eq('id', id)
+    fetchContent()
+  }
+
+  if (loading) return <div className="text-gray-400">Loading...</div>
+
+  return (
+    <div className="space-y-10">
+      {/* Impact stats */}
+      <div>
+        <h2 className="mb-3 text-lg font-medium text-gray-900">
+          Impact Stats <span className="text-sm font-normal text-gray-400">(shown on homepage)</span>
+        </h2>
+        <div className="mb-4 space-y-2">
+          {stats.map((s) => (
+            <div key={s.id} className="flex items-center justify-between rounded-md border border-gray-200 bg-white px-4 py-2 text-sm">
+              <span>
+                <strong>{s.value}</strong> — {s.label}
+              </span>
+              <button onClick={() => deleteStat(s.id)} className="text-red-500 hover:underline">
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+        <form onSubmit={addStat} className="flex gap-2">
+          <input
+            placeholder="Value (e.g. 500+)"
+            value={statForm.value}
+            onChange={(e) => setStatForm({ ...statForm, value: e.target.value })}
+            className="w-40 rounded-md border border-gray-300 px-3 py-2 text-sm"
+          />
+          <input
+            placeholder="Label (e.g. Students Supported)"
+            value={statForm.label}
+            onChange={(e) => setStatForm({ ...statForm, label: e.target.value })}
+            className="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm"
+          />
+          <button type="submit" className="rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
+            Add
+          </button>
+        </form>
+      </div>
+
+      {/* Gallery */}
+      <div>
+        <h2 className="mb-3 text-lg font-medium text-gray-900">
+          Gallery <span className="text-sm font-normal text-gray-400">(shown on homepage)</span>
+        </h2>
+        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {gallery.map((g) => (
+            <div key={g.id} className="relative overflow-hidden rounded-md border border-gray-200">
+              <img src={g.image_url} alt={g.caption || ''} className="aspect-square w-full object-cover" />
+              <button
+                onClick={() => deleteGalleryItem(g.id)}
+                className="absolute right-1 top-1 rounded-full bg-white/90 px-2 py-0.5 text-xs text-red-500 hover:bg-white"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+        <form onSubmit={addGalleryItem} className="flex gap-2">
+          <input
+            placeholder="Image URL"
+            value={galleryForm.image_url}
+            onChange={(e) => setGalleryForm({ ...galleryForm, image_url: e.target.value })}
+            className="flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm"
+          />
+          <input
+            placeholder="Caption (optional)"
+            value={galleryForm.caption}
+            onChange={(e) => setGalleryForm({ ...galleryForm, caption: e.target.value })}
+            className="w-48 rounded-md border border-gray-300 px-3 py-2 text-sm"
+          />
+          <button type="submit" className="rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">
+            Add
+          </button>
+        </form>
+        <p className="mt-2 text-xs text-gray-400">
+          Tip: upload images to Supabase Storage (or any image host) first, then paste the public URL here.
+        </p>
       </div>
     </div>
   )
