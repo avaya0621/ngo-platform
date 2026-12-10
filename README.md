@@ -1,5 +1,7 @@
 # NGO Platform — Donations, CSR Partnerships & Merch Store
 
+https://vercel.com/me-945a/ngo-platform
+
 A unified platform for an NGO building hostels for economically/socially weaker
 students: public site, online donations with 80G receipts, CSR partnership
 inquiries, and a merch store to fund operations — all sharing one backend and
